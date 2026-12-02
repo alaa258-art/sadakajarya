@@ -1,3 +1,0 @@
-/* RTL/LTR logical property overrides - style.css uses logical properties, so this is a safety net */
-html[dir="rtl"] body { text-align: right; }
-html[dir="ltr"] body { text-align: left; }
