@@ -1,1 +1,67 @@
+name: نشر المعاينة
 
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+concurrency:
+  group: pages
+  cancel-in-progress: true
+
+jobs:
+  check:
+    name: فحص الملفات
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: التأكد من وجود الملفات الأساسية
+        run: |
+          for f in index.html manifest.json sw.js icon.svg; do
+            if [ ! -f "$f" ]; then
+              echo "::error::ملف ناقص: $f"
+              exit 1
+            fi
+          done
+          echo "جميع الملفات موجودة"
+
+      - name: التحقق من سلامة manifest.json
+        run: python3 -c "import json; json.load(open('manifest.json')); print('manifest.json سليم')"
+
+      - name: التأكد من إغلاق وسم html
+        run: grep -q "</html>" index.html || { echo "::error::ملف index.html ناقص أو مقطوع"; exit 1; }
+
+      - name: تنبيه إذا عُدّل index.html دون تغيير نسخة الكاش
+        if: github.event_name == 'push'
+        run: |
+          base="${{ github.event.before }}"
+          if git cat-file -e "${base}^{commit}" 2>/dev/null; then
+            changed=$(git diff --name-only "$base" HEAD)
+            if echo "$changed" | grep -qx 'index.html' && ! echo "$changed" | grep -qx 'sw.js'; then
+              echo "::warning::عدّلت index.html ولم تغيّر رقم النسخة في sw.js، وقد يبقى المراجعون على النسخة القديمة"
+            fi
+          fi
+
+  deploy:
+    name: النشر على Pages
+    needs: check
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/configure-pages@v5
+      - uses: actions/upload-pages-artifact@v3
+        with:
+          path: '.'
+      - id: deployment
+        uses: actions/deploy-pages@v4
